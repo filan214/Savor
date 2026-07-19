@@ -1,6 +1,9 @@
 /**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
+ * Savor design tokens.
+ *
+ * Direction: editorial food-magazine warmth — paper-toned surfaces, espresso
+ * ink, a paprika accent. Deliberately NOT the default template blue; the app's
+ * premium, appetizing feel starts here and every screen reads from these.
  */
 
 import '@/global.css';
@@ -9,18 +12,26 @@ import { Platform } from 'react-native';
 
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    text: '#241B15', // espresso ink
+    textSecondary: '#7A6E63', // warm gray
+    background: '#FBF7F1', // warm paper
+    backgroundElement: '#FFFFFF', // cards / surfaces
+    backgroundSelected: '#F1E8DD',
+    border: '#EBE1D5',
+    accent: '#DB5C34', // paprika
+    accentText: '#FFFFFF',
+    success: '#4F8A5B',
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    text: '#F5EEE6',
+    textSecondary: '#A99D90',
+    background: '#151210', // warm near-black
+    backgroundElement: '#201B18',
+    backgroundSelected: '#2B2521',
+    border: '#31291F',
+    accent: '#EE7A4F', // warmer paprika for dark
+    accentText: '#1A120D',
+    success: '#7FB98A',
   },
 } as const;
 
@@ -28,13 +39,9 @@ export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
     sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
     serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
     rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: 'ui-monospace',
   },
   default: {
@@ -59,6 +66,13 @@ export const Spacing = {
   four: 24,
   five: 32,
   six: 64,
+} as const;
+
+export const Radius = {
+  sm: 8,
+  md: 14,
+  lg: 22,
+  pill: 999,
 } as const;
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
