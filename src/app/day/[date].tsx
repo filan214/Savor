@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite';
 import { Link, Redirect, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -13,58 +14,92 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ChatComposer } from '@/components/ChatComposer';
+import { DayTotals } from '@/components/DayTotals';
+import { FoodCard } from '@/components/FoodCard';
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
 import { db } from '@/db/client';
-import { addMessage, ensureDay } from '@/db/queries';
-import { messages as messagesTable, type Message } from '@/db/schema';
+import { ensureDay } from '@/db/queries';
+import { entries as entriesTable, messages as messagesTable, type Day, type Entry, type Message } from '@/db/schema';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDateLabel, isValidDateKey, todayKey } from '@/lib/date';
+import { runAgent } from '@/services/agent/runAgent';
 
-/** Primary screen: a day's chat thread. Messages persist to SQLite. */
+type TimelineItem =
+  | { kind: 'message'; ts: number; data: Message }
+  | { kind: 'entry'; ts: number; data: Entry };
+
+/** Primary screen: a day's chat thread — messages interleaved with food cards. */
 export default function DayThread() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { date } = useLocalSearchParams<{ date: string }>();
-  const [dayId, setDayId] = useState<number | null>(null);
+  const [day, setDay] = useState<Day | null>(null);
+  const [thinking, setThinking] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
-  // Resolve (and lazily create) the day row for this date.
   useEffect(() => {
     if (!isValidDateKey(date)) return;
     let active = true;
-    ensureDay(date).then((d) => {
-      if (active) setDayId(d.id);
-    });
+    ensureDay(date).then((d) => active && setDay(d));
     return () => {
       active = false;
     };
   }, [date]);
 
-  // Live-updating message list; -1 sentinel yields empty until dayId resolves.
+  const dayId = day?.id ?? -1;
+
   const { data: msgs } = useLiveQuery(
-    db
-      .select()
-      .from(messagesTable)
-      .where(eq(messagesTable.dayId, dayId ?? -1))
-      .orderBy(messagesTable.createdAt),
+    db.select().from(messagesTable).where(eq(messagesTable.dayId, dayId)).orderBy(messagesTable.createdAt),
+    [dayId],
+  );
+  const { data: entryRows } = useLiveQuery(
+    db.select().from(entriesTable).where(eq(entriesTable.dayId, dayId)).orderBy(entriesTable.createdAt),
     [dayId],
   );
 
-  useEffect(() => {
-    if (msgs.length > 0) {
-      requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
-    }
-  }, [msgs.length]);
+  const timeline = useMemo<TimelineItem[]>(() => {
+    const items: TimelineItem[] = [
+      ...msgs.map((m) => ({ kind: 'message' as const, ts: m.createdAt, data: m })),
+      ...entryRows.map((e) => ({ kind: 'entry' as const, ts: e.createdAt, data: e })),
+    ];
+    return items.sort((a, b) => a.ts - b.ts || (a.kind === 'entry' ? 1 : -1));
+  }, [msgs, entryRows]);
 
-  if (!isValidDateKey(date)) {
-    return <Redirect href="/" />;
-  }
+  const totals = useMemo(() => {
+    const sum = entryRows.reduce(
+      (acc, e) => ({
+        kcal: acc.kcal + (e.kcal ?? 0),
+        protein: acc.protein + (e.protein ?? 0),
+        carbs: acc.carbs + (e.carbs ?? 0),
+        fat: acc.fat + (e.fat ?? 0),
+      }),
+      { kcal: 0, protein: 0, carbs: 0, fat: 0 },
+    );
+    return {
+      kcal: Math.round(sum.kcal),
+      protein: Math.round(sum.protein),
+      carbs: Math.round(sum.carbs),
+      fat: Math.round(sum.fat),
+      goalKcal: day?.goalTargetKcal ?? null,
+    };
+  }, [entryRows, day?.goalTargetKcal]);
+
+  useEffect(() => {
+    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+  }, [timeline.length, thinking]);
+
+  if (!isValidDateKey(date)) return <Redirect href="/" />;
 
   const isToday = date === todayKey();
-  const onSend = (text: string) => {
-    if (dayId == null) return;
-    addMessage(dayId, 'user', text);
+  const onSend = async (text: string) => {
+    if (dayId < 0 || thinking) return;
+    setThinking(true);
+    try {
+      await runAgent(dayId, text);
+    } finally {
+      setThinking(false);
+    }
   };
 
   return (
@@ -93,6 +128,12 @@ export default function DayThread() {
         </Link>
       </View>
 
+      {entryRows.length > 0 && (
+        <View style={styles.totalsWrap}>
+          <DayTotals totals={totals} />
+        </View>
+      )}
+
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -104,15 +145,22 @@ export default function DayThread() {
           contentContainerStyle={styles.threadContent}
           keyboardDismissMode="interactive"
         >
-          {msgs.length === 0 ? (
+          {timeline.length === 0 && !thinking ? (
             <EmptyState />
           ) : (
-            msgs.map((m) => <MessageBubble key={m.id} message={m} />)
+            timeline.map((item) =>
+              item.kind === 'message' ? (
+                <MessageBubble key={`m${item.data.id}`} message={item.data} />
+              ) : (
+                <FoodCard key={`e${item.data.id}`} entry={item.data} />
+              ),
+            )
           )}
+          {thinking && <ThinkingBubble />}
         </ScrollView>
 
         <View style={{ paddingBottom: insets.bottom }}>
-          <ChatComposer onSend={onSend} disabled={dayId == null} />
+          <ChatComposer onSend={onSend} disabled={dayId < 0 || thinking} />
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -139,6 +187,26 @@ function MessageBubble({ message }: { message: Message }) {
       >
         <ThemedText style={{ color: isUser ? theme.accentText : theme.text }}>
           {message.content}
+        </ThemedText>
+      </View>
+    </View>
+  );
+}
+
+function ThinkingBubble() {
+  const theme = useTheme();
+  return (
+    <View style={[styles.bubbleRow, styles.rowStart]}>
+      <View
+        style={[
+          styles.bubble,
+          styles.thinkingBubble,
+          { backgroundColor: theme.backgroundElement, borderColor: theme.border },
+        ]}
+      >
+        <ActivityIndicator size="small" color={theme.textSecondary} />
+        <ThemedText type="small" themeColor="textSecondary">
+          Savor is thinking…
         </ThemedText>
       </View>
     </View>
@@ -176,6 +244,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
     borderRadius: Radius.pill,
   },
+  totalsWrap: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.three },
   threadContent: {
     paddingHorizontal: Spacing.three,
     paddingBottom: Spacing.four,
@@ -190,6 +259,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two + 2,
     borderRadius: Radius.lg,
+  },
+  thinkingBubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderBottomLeftRadius: Radius.sm,
   },
   empty: {
     flex: 1,

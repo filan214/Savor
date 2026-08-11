@@ -6,7 +6,7 @@ import * as SecureStore from 'expo-secure-store';
  * proxy these calls through a backend.
  */
 
-export const API_KEY_IDS = ['openrouter', 'gemini', 'usda'] as const;
+export const API_KEY_IDS = ['openrouter', 'usda'] as const;
 export type ApiKeyId = (typeof API_KEY_IDS)[number];
 
 const STORE_PREFIX = 'savor.apikey.';
@@ -19,11 +19,6 @@ export const API_KEY_META: Record<
     label: 'OpenRouter',
     hint: 'Powers the food-logging agent (model routing + fallback).',
     url: 'https://openrouter.ai/keys',
-  },
-  gemini: {
-    label: 'Google Gemini',
-    hint: 'Generates the studio-style food images.',
-    url: 'https://aistudio.google.com/apikey',
   },
   usda: {
     label: 'USDA FoodData Central',
@@ -59,7 +54,7 @@ export async function getAllKeys(): Promise<Record<ApiKeyId, string>> {
 
 /**
  * Onboarding completion signal. The agent needs OpenRouter to function, so we
- * treat that key as the gate; USDA/Gemini can be added later without blocking.
+ * treat that key as the gate; the USDA key can be added later without blocking.
  */
 export async function hasCompletedOnboarding(): Promise<boolean> {
   const openrouter = await getKey('openrouter');

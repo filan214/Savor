@@ -18,7 +18,7 @@ import { API_KEY_IDS, getAllKeys, setKey, type ApiKeyId } from '@/lib/keys';
 
 type KeyMap = Record<ApiKeyId, string>;
 
-const EMPTY_KEYS: KeyMap = { openrouter: '', gemini: '', usda: '' };
+const EMPTY_KEYS: KeyMap = { openrouter: '', usda: '' };
 
 /** First-launch setup: enter on-device API keys. OpenRouter gates completion. */
 export default function Onboarding() {
